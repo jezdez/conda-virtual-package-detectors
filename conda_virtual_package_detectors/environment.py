@@ -35,16 +35,15 @@ def install(channel: Channel, detector: str) -> Path:
         context.subdirs,
         specs_to_add=[MatchSpec(detector)],
     )
-    records = PrefixGraph(
-        record
-        for record in solver.solve_final_state(
+    # looking for a newer conda takes far longer than solving for a detector
+    with context._override("notify_outdated_conda", False):
+        solution = solver.solve_final_state(
             # don't take these from the user's command line
             update_modifier=UpdateModifier.UPDATE_SPECS,
             deps_modifier=DepsModifier.NOT_SET,
             ignore_pinned=True,
         )
-        if not record.name.startswith("__")
-    ).graph
+    records = PrefixGraph(r for r in solution if not r.name.startswith("__")).graph
     key = "\n".join(sorted(f"{r.url} {r.sha256 or r.md5}" for r in records))
     prefix = CACHE / f"{detector}-{sha256(key.encode()).hexdigest()[:16]}"
     CACHE.mkdir(parents=True, exist_ok=True)

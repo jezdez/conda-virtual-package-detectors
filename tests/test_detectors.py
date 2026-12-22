@@ -21,13 +21,43 @@ if TYPE_CHECKING:
     pass
 
 
-@pytest.mark.parametrize("solver", ["rattler", "libmamba", "classic"])
-def test_detected_package_reaches_the_solver(channel, allow, plan, solver):
+@pytest.mark.parametrize(
+    ("solver", "module"),
+    [
+        ("rattler", "conda_rattler_solver"),
+        ("libmamba", "conda_libmamba_solver"),
+        ("classic", "conda_pycosat_solver"),
+    ],
+)
+def test_detected_package_reaches_the_solver(channel, allow, plan, solver, module):
     channel.add("mpi-detect", GOOD)
     solved, out, _ = plan("app", "--solver", solver)
     assert solved
     assert "app" in out
     assert channel.run_count == 1
+    used = context.plugin_manager.get_cached_solver_backend()
+    assert module in {parent.__module__.split(".")[0] for parent in used.__mro__}
+
+
+@pytest.mark.parametrize(
+    ("solver", "backend"),
+    [
+        ("rattler", "conda_rattler_solver.solver.RattlerSolver"),
+        ("libmamba", "conda_libmamba_solver.solver.LibMambaSolver"),
+    ],
+)
+def test_only_the_users_solve_checks_for_a_newer_conda(
+    channel, allow, plan, mocker, solver, backend
+):
+    channel.add("mpi-detect", GOOD)
+    checks = []
+    mocker.patch(
+        f"{backend}._notify_conda_outdated",
+        side_effect=lambda *_: checks.append(context.notify_outdated_conda),
+    )
+    assert plan("app", "--solver", solver)[0]
+    assert checks[0] is False
+    assert checks[-1] is True
 
 
 def test_json_output_stays_valid(channel, allow, conda_cli, tmp_path):

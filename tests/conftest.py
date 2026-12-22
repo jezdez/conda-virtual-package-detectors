@@ -7,7 +7,7 @@ import tarfile
 from typing import TYPE_CHECKING
 
 import pytest
-from conda.base.context import reset_context
+from conda.base.context import context, reset_context
 from conda.core.subdir_data import SubdirData
 
 from conda_virtual_package_detectors import detect, environment
@@ -125,6 +125,8 @@ def plan(channel, conda_cli, tmp_path):
 
     def _plan(package="app", *args):
         reset_context()
+        # conda keeps using the first solver of a process, whatever --solver says
+        context.plugin_manager.get_cached_solver_backend.cache_clear()
         out, err, error = conda_cli(
             *("create", "--dry-run", "--prefix", tmp_path / "env"),
             *("--override-channels", "--channel", channel.url, *args, package),

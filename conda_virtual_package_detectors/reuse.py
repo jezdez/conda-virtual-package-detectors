@@ -1,7 +1,7 @@
 """Reuse a detector's last report while the detector says it is still valid.
 
 The draft wants the detector resolved again before every reuse. This skips that,
-because the second solve is nearly all of what a detector costs.
+so a new version of a detector is only picked up when the old report expires.
 """
 
 from __future__ import annotations
