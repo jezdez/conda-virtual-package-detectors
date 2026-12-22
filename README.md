@@ -36,15 +36,16 @@ With `--yes`, `--json`, `--dry-run` or no terminal, conda can't ask. It then ski
 Each registered detector goes through these steps once per command:
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 400}}}%%
 flowchart TD
     start([conda is about to solve]) --> read[Read the detectors the channels register]
-    read --> overridden{All its names overridden?}
+    read --> overridden{{All its names overridden?}}
     overridden -- yes --> overrides[Apply the overrides]
-    overridden -- no --> platform{Solving for this platform?}
+    overridden -- no --> platform{{Solving for this platform?}}
     platform -- no --> absent[Warn, its names are absent]
-    platform -- yes --> allowed{Channel allowed, or you say yes?}
+    platform -- yes --> allowed{{Channel allowed, or you say yes?}}
     allowed -- no --> absent
-    allowed -- yes --> saved{Saved result still valid?}
+    allowed -- yes --> saved{{Saved result still valid?}}
     saved -- yes --> overrides
     saved -- no --> run[Resolve, install and run it]
     run -- fails --> absent
