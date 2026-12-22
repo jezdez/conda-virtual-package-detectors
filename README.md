@@ -92,7 +92,7 @@ The plugin only uses conda's own code to resolve and install detectors, which sh
 ## What this showed about conda
 
 - The pre-solve hook gets the specs, but not the channels or the target environment. The plugin takes the channels from conda's settings, specs like `my-channel::app` and installed packages, so it gets them wrong for tools that pass their own channels to the solver.
-- Registrations have to come from the shard index. Parsing conda-forge's full `repodata.json` files took about 1.5 seconds, longer than a whole dry run.
+- Registrations shouldn't cost a full parse of `repodata.json`. For conda-forge that took about 1.5 seconds, longer than a whole dry run, so the plugin reads them from the shard index. Channels without one, like `defaults`, have them in `info` at the start of `repodata.json`, and the plugin parses only that part. For `defaults` that takes about 25 ms instead of 325 ms.
 - The rattler and libmamba solvers look for a newer conda as part of every solve. With rattler on conda-forge that takes about 0.15 of 0.91 seconds, because it loads the records of everything conda depends on. The plugin turns this off when it resolves a detector, which cut the cost of a conda-forge detector from about 120 to 30 ms.
 - conda has no public way to read the shard index's `info`, or to install an environment during a dry run. The plugin uses private APIs for both and can break with any conda release.
 - For a name with `-` or `.`, the draft and conda disagree about the override variable. The draft maps `__my-mpi` to `CONDA_OVERRIDE_MY_MPI`, while conda looks for `CONDA_OVERRIDE_MY-MPI`, which shells can't export. The plugin follows the draft.
@@ -105,6 +105,7 @@ Medians of 10 dry runs on an Apple M5 with conda 26.11.0, the rattler solver and
 | | Without the plugin | With it |
 |---|---|---|
 | conda-forge, no detectors | 0.88 s | 0.89 s |
+| `defaults`, no detectors | 0.96 s | 0.98 s |
 | tiny local channel, one detector | 0.73 s | 0.74 s |
 | conda-forge, one detector | 0.91 s | 0.94 s |
 | conda-forge, one detector with a saved result | 0.91 s | 0.93 s |

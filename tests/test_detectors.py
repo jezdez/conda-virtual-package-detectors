@@ -317,6 +317,26 @@ def test_reads_the_shard_index_first(channel):
     assert found == {"from-shards": ["__a"]}
 
 
+@pytest.mark.parametrize(
+    "repodata",
+    [
+        '{"info": {"virtual_package_detectors": {"d": ["__a"]}}, "packages": unparsed',
+        '{"packages": {}, "info": {"virtual_package_detectors": {"d": ["__a"]}}}',
+    ],
+    ids=["info-first", "info-last"],
+)
+def test_reads_only_info_from_repodata(channel, repodata):
+    (channel.path / "noarch" / "repodata.json").write_text(repodata)
+    reset_context()
+    assert registrations.read_detectors(f"{channel.url}/noarch") == {"d": ["__a"]}
+
+
+def test_offline_without_a_cache(channel, monkeypatch):
+    monkeypatch.setenv("CONDA_OFFLINE", "1")
+    reset_context()
+    assert registrations.read_detectors("https://example.com/channel/noarch") == {}
+
+
 def test_missing_detector_package_warns(channel, allow, plan):
     solved, _, err = plan("other")
     assert solved

@@ -108,11 +108,13 @@ def main() -> None:
         local = (*solve, "--override-channels", "--channel", channel.url, "other")
         reuse = (*solve, "--override-channels", "--channel", reusable.url, "other")
         forge = (*solve, "--override-channels", "--channel", "conda-forge", "zlib")
+        defaults = (*solve, "--override-channels", "--channel", "defaults", "zlib")
 
         python = (sys.executable, "-c")
         imports = [float(run(*python, IMPORT, env=env)[1]) for _ in range(15)]
         print(f"plugin import at conda startup: {median(imports) * 1000:.1f} ms")
         compare("conda-forge dry run, no detectors", env, *forge)
+        compare("defaults dry run, no detectors", env, *defaults)
         compare("local dry run, one detector", env, *local)
         assert channel.run_count
         compare("local dry run, reusable result", env, *reuse)
