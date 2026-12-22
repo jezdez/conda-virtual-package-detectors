@@ -20,6 +20,7 @@ from conda.models.channel import Channel
 from conda.plugins.types import CondaVirtualPackage
 from conda.reporters import get_spinner, prompt
 
+from . import reuse
 from .environment import install, run
 from .registrations import (
     group_by_channel,
@@ -105,9 +106,16 @@ def detect(
             continue
         for detector, names in wanted.items():
             try:
-                # hide the nested install's progress, it looks like the user's own
-                with get_spinner(f"Running {detector}"), redirect_stdout(StringIO()):
-                    found.update(run(install(channel, detector), detector, names))
+                file = reuse.report_file(channel, detector)
+                if (report := reuse.load(file, names)) is None:
+                    # hide the nested install's progress, it looks like the user's own
+                    with (
+                        get_spinner(f"Running {detector}"),
+                        redirect_stdout(StringIO()),
+                    ):
+                        report = run(install(channel, detector), detector, names)
+                    reuse.save(file, report)
+                found.update(report.packages)
             # nothing here may stop the user's solve, and some solvers exit on failure
             except (Exception, SystemExit) as error:
                 log.warning("Detector %s from %s failed: %s", detector, channel, error)

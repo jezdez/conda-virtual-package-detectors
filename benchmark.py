@@ -60,7 +60,7 @@ def run(*command: str, env: dict[str, str]) -> tuple[float, str]:
     return seconds, done.stdout
 
 
-def compare(title: str, env: dict[str, str], *args: str, samples: int = 15) -> None:
+def compare(title: str, env: dict[str, str], *args: str, samples: int = 10) -> None:
     sides = {"without": WITHOUT, "with": CONDA}
     times: dict[str, list[float]] = {side: [] for side in sides}
     for sample in range(samples + 1):
@@ -83,14 +83,17 @@ def first_runs(function, folder: Path, samples: int = 5) -> float:
 
 def main() -> None:
     sys.path.insert(0, str(ROOT / "tests"))
-    from test_detectors import GOOD, LocalChannel
+    from conftest import GOOD, LocalChannel, reporting
 
     with tempfile.TemporaryDirectory() as temporary:
         tmp = Path(temporary)
         channel = LocalChannel(tmp / "channel")
         channel.add("mpi-detect", GOOD)
+        reusable = LocalChannel(tmp / "reusable")
+        reusable.add("mpi-detect", reporting(ttl_seconds=3600))
         (tmp / "condarc").write_text(
-            f"plugins:\n  virtual_package_detector_channels: ['{channel.url}']\n"
+            "plugins:\n  virtual_package_detector_channels: "
+            f"['{channel.url}', '{reusable.url}']\n"
         )
         env = {
             **os.environ,
@@ -103,6 +106,7 @@ def main() -> None:
         (tmp / "home").mkdir()
         solve = ("create", "--dry-run", "--json", "--prefix", str(tmp / "env"))
         local = (*solve, "--override-channels", "--channel", channel.url, "other")
+        reuse = (*solve, "--override-channels", "--channel", reusable.url, "other")
         forge = (*solve, "--override-channels", "--channel", "conda-forge", "zlib")
 
         python = (sys.executable, "-c")
@@ -111,6 +115,8 @@ def main() -> None:
         compare("conda-forge dry run, no detectors", env, *forge)
         compare("local dry run, one detector", env, *local)
         assert channel.run_count
+        compare("local dry run, reusable result", env, *reuse)
+        assert reusable.run_count == 1
 
         cache = tmp / "home" / ".cache" / "conda"
         first = first_runs(lambda: run(*CONDA, *local, env=env), cache)

@@ -19,7 +19,7 @@ from conda.models.match_spec import MatchSpec
 from conda.models.prefix_graph import PrefixGraph
 from platformdirs import user_cache_dir
 
-from .report import parse_report
+from .report import Report, parse_report
 
 CACHE = Path(user_cache_dir(APP_NAME, appauthor=APP_NAME)) / "virtual-package-detectors"
 COMPLETE = ".complete"
@@ -76,9 +76,7 @@ def refuse_link_scripts(record) -> None:
         raise ValueError(f"{record.name} has a link script")
 
 
-def run(
-    prefix: Path, detector: str, names: list[str]
-) -> dict[str, tuple[str, str] | None]:
+def run(prefix: Path, detector: str, names: list[str]) -> Report:
     activation = PosixActivator().build_stack(str(prefix))
     env = {**os.environ, **{k: str(v) for k, v in activation["export_vars"].items()}}
     for name in activation["unset_vars"]:

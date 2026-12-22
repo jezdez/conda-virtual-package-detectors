@@ -37,7 +37,9 @@ The pre-solve hook reads the registrations of all configured channels, asks, ins
 
 Overrides from `CONDA_OVERRIDE_*` and `.condarc` win. If all names of a detector are overridden, it doesn't run. If a detector fails, you get a warning, its names are absent and the solve goes on.
 
-Detectors are installed into conda's user cache directory, under `virtual-package-detectors`. A dry run can install one there for a channel you've allowed.
+A detector that sets `ttl_seconds` in its report runs once, and the result is reused until that time is up or something in `watch_paths` or `watch_env` changes. Without `ttl_seconds` it runs on every solve. A reused result still needs your permission for the channel.
+
+Detectors and their results are kept in conda's user cache directory, under `virtual-package-detectors`. A dry run can install one there for a channel you've allowed. To make every detector run again, delete that folder: `~/Library/Caches/conda/virtual-package-detectors` on macOS, `~/.cache/conda/virtual-package-detectors` on Linux.
 
 The [design](docs/design.md) has the approach and the alternative that was considered.
 
@@ -48,12 +50,16 @@ The [design](docs/design.md) has the approach and the alternative that was consi
 - Activation sets the environment variables and `PATH`, but doesn't run activation scripts.
 - A detector fails if one of its packages has a link script, because conda can't skip those.
 - Overrides set the version only. `=build` isn't supported.
+- A result is reused without resolving the detector again. The draft wants it resolved before every reuse, and that second solve is most of what a detector costs. The downside is that a new version of a detector is only picked up when the old result expires, after 30 days at most.
+- A result without `ttl_seconds` isn't reused. The draft suggests one hour.
+- Results are saved per machine, because clusters often share home directories between hosts with different hardware. The draft's cache key doesn't include the machine.
 - Dependencies come from the registering channel only, because conda doesn't support CEP 42 yet.
 
 ## Not implemented
 
-- the result cache, including `ttl_seconds`, `watch_paths` and `watch_env`
-- checking whether a solve needs a detector, so every allowed one runs on every solve
+- noticing a reboot, so `"REBOOT"` means one hour, the draft's fallback
+- a command to clear saved results
+- checking whether a solve needs a detector, so every allowed one counts for every solve
 - running detectors when solving for another platform. Overrides still work there.
 - the environment digest format from the draft
 - stopping a detector as soon as it has written 1 MiB, or stopping its child processes
@@ -78,6 +84,6 @@ Medians on an Apple M5 with conda 26.11.0, the rattler solver and warm caches. E
 | Dry run with a detector from a tiny local channel | 0.77 s | 0.79 s |
 | Dry run with a detector from conda-forge | 0.93 s | 1.07 s |
 
-Importing the plugin adds about 0.3 ms to every conda command. The conda-forge detector costs more because the draft wants it resolved again before every use. conda-forge has no detectors yet, so `zlib` stood in for one. That row isn't part of `pixi run bench`.
+Importing the plugin adds about 0.3 ms to every conda command. The conda-forge detector costs more because it's resolved again before every run. These detectors don't set `ttl_seconds`. Timings for a reused result are still to come. conda-forge has no detectors yet, so `zlib` stood in for one. That row isn't part of `pixi run bench`.
 
 The plugin shouldn't import py-rattler, so it was timed in a separate process with the same tiny detector. That took 0.20 s the first time and 0.15 s after that, on top of the solve. The pure Python plugin adds about 0.02 s for the same detector.

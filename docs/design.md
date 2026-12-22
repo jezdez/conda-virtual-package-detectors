@@ -30,7 +30,8 @@ A dry run can install a detector into the cache for an allowed channel. It never
 - Names conda already has can't be replaced, because conda stops with "Conflicting plugins found".
 - Activation sets the variables and `PATH`, but doesn't run activation scripts.
 - A detector whose packages contain link scripts fails, because conda has no switch to skip them.
-- Every allowed detector runs on every solve. There is no result cache and no check whether the solve needs it.
+- There is no check whether the solve needs a detector. Every allowed one is used.
+- A saved result is reused without resolving the detector again.
 - Dependencies come from the registering channel only, because conda has no CEP 42 support.
 - No Windows and no solves for another platform.
 
@@ -41,6 +42,7 @@ A dry run can install a detector into the cache for an allowed channel. It never
 - `registrations.py` reads and validates what a channel registers
 - `environment.py` installs and runs a detector
 - `report.py` checks what it reports
+- `reuse.py` saves a report and decides whether it's still valid
 - one test file, one benchmark script and a README listing the differences above
 
 ## Tests

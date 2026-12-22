@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import hashlib
-import io
 import json
-import tarfile
 from typing import TYPE_CHECKING
 
 import msgpack
 import pytest
 from conda.base.context import context, reset_context
 from conda.core.prefix_data import PrefixData
-from conda.core.subdir_data import SubdirData
 from conda.models.channel import Channel
+from conftest import GOOD
 
 from conda_virtual_package_detectors import (
     detect,
@@ -21,120 +18,7 @@ from conda_virtual_package_detectors import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-pytest_plugins = ["conda.testing.fixtures"]
-
-REPORT = '{"version": 1, "virtual_packages": {"__my_mpi": {"version": "5.0"}}}'
-GOOD = f"echo '{REPORT}'"
-
-
-class LocalChannel:
-    """A channel in a folder, with an `app` package that needs __my_mpi."""
-
-    def __init__(self, path: Path):
-        self.path = path
-        self.url = path.as_uri()
-        self.runs = path / "runs"
-        self.packages: dict[str, dict] = {}
-        self.registrations: object = {"mpi-detect": ["__my_mpi"]}
-        self.add("app", depends=["__my_mpi >=5"])
-        self.add("other")
-
-    def add(self, name: str, script: str = "", extra: str = "", **fields):
-        """Add a package. A detector's script also records each run."""
-        files = {}
-        if script:
-            files[f"bin/{name}"] = (
-                f'#!/bin/sh\necho {name} >> "{self.runs}"\n{script}\n'
-            )
-        if extra:
-            files[extra] = "#!/bin/sh\n"
-        index = {
-            "name": name,
-            "version": "1.0",
-            "build": "0",
-            "build_number": 0,
-            "depends": [],
-            "subdir": "noarch",
-            "noarch": "generic",
-            **fields,
-        }
-        paths = [
-            {
-                "_path": path,
-                "path_type": "hardlink",
-                "sha256": hashlib.sha256(text.encode()).hexdigest(),
-                "size_in_bytes": len(text),
-            }
-            for path, text in files.items()
-        ]
-        files["info/index.json"] = json.dumps(index)
-        files["info/files"] = "".join(f"{path['_path']}\n" for path in paths)
-        files["info/paths.json"] = json.dumps({"paths": paths, "paths_version": 1})
-        (self.path / "noarch").mkdir(parents=True, exist_ok=True)
-        archive = self.path / "noarch" / f"{name}-1.0-0.tar.bz2"
-        with tarfile.open(archive, "w:bz2") as tar:
-            for path, text in files.items():
-                member = tarfile.TarInfo(path)
-                member.size = len(text)
-                member.mode = 0o755
-                tar.addfile(member, io.BytesIO(text.encode()))
-        data = archive.read_bytes()
-        self.packages[archive.name] = {
-            **index,
-            "md5": hashlib.md5(data).hexdigest(),
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "size": len(data),
-        }
-        self.write()
-
-    def write(self):
-        info = {"subdir": "noarch"}
-        if self.registrations is not None:
-            info["virtual_package_detectors"] = self.registrations
-        repodata = {"info": info, "packages": self.packages, "packages.conda": {}}
-        (self.path / "noarch" / "repodata.json").write_text(json.dumps(repodata))
-
-    @property
-    def run_count(self) -> int:
-        return len(self.runs.read_text().split()) if self.runs.exists() else 0
-
-
-@pytest.fixture
-def channel(tmp_path, monkeypatch):
-    monkeypatch.setattr(environment, "CACHE", tmp_path / "detectors")
-    monkeypatch.setenv("CONDARC", str(tmp_path / "condarc"))
-    monkeypatch.setenv("CONDA_PKGS_DIRS", str(tmp_path / "pkgs"))
-    detect.detect.cache_clear()
-    detect.results.clear()
-    SubdirData._cache_.clear()
-    yield LocalChannel(tmp_path / "channel")
-    detect.detect.cache_clear()
-    detect.results.clear()
-
-
-@pytest.fixture
-def allow(channel, tmp_path):
-    (tmp_path / "condarc").write_text(
-        f"plugins:\n  virtual_package_detector_channels: ['{channel.url}']\n"
-    )
-
-
-@pytest.fixture
-def plan(channel, conda_cli, tmp_path):
-    """Dry-run an environment with `app`. Returns whether it solved, and stderr."""
-
-    def _plan(package="app", *args):
-        reset_context()
-        out, err, error = conda_cli(
-            *("create", "--dry-run", "--prefix", tmp_path / "env"),
-            *("--override-channels", "--channel", channel.url, *args, package),
-            raises=Exception,
-        )
-        return error.type.__name__ == "DryRunExit", out, err
-
-    return _plan
+    pass
 
 
 @pytest.mark.parametrize("solver", ["rattler", "libmamba", "classic"])
@@ -448,7 +332,8 @@ def test_good_report():
             "__c": None,
         },
     }
-    assert report.parse_report(json.dumps(good).encode(), ["__a", "__b", "__c"]) == {
+    parsed = report.parse_report(json.dumps(good).encode(), ["__a", "__b", "__c"])
+    assert parsed.packages == {
         "__a": ("1.2", "0"),
         "__b": ("3", "x_1"),
         "__c": None,
@@ -461,3 +346,21 @@ def test_dash_in_a_name(monkeypatch):
     (package,) = detect.virtual_packages()
     assert str(package.to_virtual_package().version) == "7"
     detect.results.clear()
+
+
+@pytest.mark.parametrize(
+    "cache",
+    [
+        {"ttl_seconds": -1},
+        {"ttl_seconds": 1.5},
+        {"ttl_seconds": True},
+        {"ttl_seconds": "1h"},
+        {"watch_paths": ["driver"]},
+        {"watch_paths": "/driver"},
+        {"watch_env": [1]},
+    ],
+)
+def test_bad_cache_fields(cache):
+    text = json.dumps({"version": 1, "virtual_packages": {"__a": None}, "cache": cache})
+    with pytest.raises(ValueError, match=next(iter(cache))):
+        report.parse_report(text.encode(), ["__a"])
