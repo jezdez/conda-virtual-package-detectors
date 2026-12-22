@@ -55,6 +55,7 @@ def install(channel: Channel, detector: str) -> Path:
         with (
             context._override("dry_run", False),
             context._override("register_envs", False),
+            context._override("shortcuts", False),  # they go outside the environment
         ):
             transaction = UnlinkLinkTransaction(
                 PrefixSetup(str(prefix), (), tuple(records), (), (), ())

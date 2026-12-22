@@ -339,6 +339,14 @@ def test_link_scripts_fail_the_detector(channel, allow, plan, script):
     assert channel.run_count == 0
 
 
+def test_detectors_get_no_shortcuts(channel, allow, plan, mocker):
+    make_menu = mocker.patch("conda.core.path_actions.make_menu")
+    channel.add("mpi-detect", GOOD, extra="Menu/mpi-detect.json")
+    assert plan()[0]
+    assert channel.run_count == 1
+    assert not make_menu.called
+
+
 def test_unfinished_environment_is_replaced(channel, allow, plan):
     channel.add("mpi-detect", GOOD)
     assert plan()[0]

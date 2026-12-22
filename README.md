@@ -72,6 +72,7 @@ The plugin only uses conda's own code to resolve and install detectors, which sh
 - A detector can't replace a name that conda or another plugin provides. conda stops with "Conflicting plugins found" when two plugins report the same name, even if one of them reports it as absent.
 - Activation sets the environment variables and `PATH`, but doesn't run activation scripts.
 - A detector fails if one of its packages has a link script, because conda can't skip those.
+- Packages of a detector don't get their menu shortcuts, because conda creates those outside the environment.
 - Overrides set the version only. `=build` isn't supported.
 - A saved result is reused without resolving the detector again, so a new version of a detector has to wait until the result expires, after 30 days at most. The draft wants it resolved before every reuse, which would add about 10 ms on conda-forge.
 - A result without `ttl_seconds` isn't reused. The draft suggests one hour.
