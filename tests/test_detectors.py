@@ -84,6 +84,57 @@ def test_configured_channel_keeps_its_token(channel, mocker):
     assert all(url.startswith(configured) for url in urls)
 
 
+@pytest.mark.parametrize(
+    ("solver", "command"),
+    [
+        ("rattler", ("install", "tool")),
+        ("rattler", ("update", "--all")),
+        ("classic", ("remove", "other")),
+        ("libmamba", ("install", "tool")),
+    ],
+)
+def test_later_command_without_the_channel(
+    channel, plain, allow, conda_cli, tmp_path, solver, command
+):
+    channel.add("mpi-detect", GOOD)
+    for (action, *specs), url in (
+        (("create", "app", "other"), channel.url),
+        (command, plain.url),
+    ):
+        # the next conda run is a new process
+        reset_context()
+        context.plugin_manager.get_cached_solver_backend.cache_clear()
+        detect.detect.cache_clear()
+        PrefixData._cache_.clear()
+        _, _, code = conda_cli(
+            *(action, "--yes", "--prefix", tmp_path / "env", "--solver", solver),
+            *("--override-channels", "--channel", url, *specs),
+        )
+        assert code == 0
+    assert channel.run_count == 2
+
+
+def test_installed_packages_that_need_no_detector(
+    channel, plain, conda_cli, tmp_path, mocker
+):
+    channel.add("app", depends=["__unix"])
+    for action, url, spec in (
+        ("create", channel.url, "app"),
+        ("install", plain.url, "tool"),
+    ):
+        read = mocker.patch.object(detect, "read_detectors", return_value={})
+        reset_context()
+        detect.detect.cache_clear()
+        PrefixData._cache_.clear()
+        conda_cli(
+            *(action, "--yes", "--prefix", tmp_path / "env"),
+            *("--override-channels", "--channel", url, spec),
+        )
+    urls = [call.args[0] for call in read.call_args_list]
+    assert urls
+    assert all(url.startswith(plain.url) for url in urls)
+
+
 def test_json_output_stays_valid(channel, allow, conda_cli, tmp_path):
     channel.add("mpi-detect", GOOD)
     reset_context()

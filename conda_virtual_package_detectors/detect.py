@@ -16,7 +16,9 @@ from logging import getLogger
 
 from conda.auxlib import NULL
 from conda.base.context import context
+from conda.core.prefix_data import PrefixData
 from conda.models.channel import Channel
+from conda.models.match_spec import MatchSpec
 from conda.plugins.types import CondaVirtualPackage
 from conda.reporters import get_spinner, prompt
 
@@ -41,10 +43,35 @@ def run_detectors(specs_to_add=(), _specs_to_remove=()) -> None:
     """Pre-solve hook."""
     results.clear()  # detectors must not see each other's results
     named = [spec.get_exact_value("channel") for spec in specs_to_add]
-    urls = {url for channel in named if channel for url in channel.base_urls}
+    named += installed_channels()
+    urls = {url for channel in named if channel for url in channel.base_urls if url}
     # a configured channel can have credentials, these never do
     urls -= {url for name in context.channels for url in Channel(name).base_urls}
     results.update(detect((*context.channels, *sorted(urls)), context.subdirs))
+
+
+def installed_channels() -> list[Channel]:
+    """The channels of installed packages that need a detector.
+
+    Without its virtual package, solvers can refuse to change the environment.
+    """
+    known = known_variables()
+    return [
+        record.channel
+        for record in PrefixData(context.target_prefix).iter_records()
+        if any(
+            dep.startswith("__") and override_variable(MatchSpec(dep).name) not in known
+            for dep in record.depends
+        )
+    ]
+
+
+def known_variables() -> set[str]:
+    """The override variables of the names that conda and other plugins provide."""
+    return {
+        override_variable(f"__{hook.name}")
+        for hook in context.plugin_manager.get_hook_results("virtual_packages")
+    }
 
 
 def virtual_packages():
@@ -69,10 +96,7 @@ def detect(
     channels: tuple[str, ...], subdirs: tuple[str, ...]
 ) -> dict[str, tuple[str, str] | None]:
     found: dict[str, tuple[str, str] | None] = {}
-    taken = {
-        override_variable(f"__{hook.name}")
-        for hook in context.plugin_manager.get_hook_results("virtual_packages")
-    }
+    taken = known_variables()
     for channel, urls in group_by_channel(channels, subdirs).items():
         try:
             registrations = parse_registrations([read_detectors(url) for url in urls])
