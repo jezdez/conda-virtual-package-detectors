@@ -496,9 +496,17 @@ def test_dash_in_a_name(monkeypatch):
         {"watch_paths": ["driver"]},
         {"watch_paths": "/driver"},
         {"watch_env": [1]},
+        {"watch_env": ["A"] * 33},
+        {"watch_paths": ["/" + "é" * 2048]},
     ],
 )
 def test_bad_cache_fields(cache):
     text = json.dumps({"version": 1, "virtual_packages": {"__a": None}, "cache": cache})
     with pytest.raises(ValueError, match=next(iter(cache))):
         report.parse_report(text.encode(), ["__a"])
+
+
+def test_largest_watch_list():
+    cache = {"watch_env": ["é" * 2048] * 32}
+    text = json.dumps({"version": 1, "virtual_packages": {"__a": None}, "cache": cache})
+    assert len(report.parse_report(text.encode(), ["__a"]).variables) == 32
