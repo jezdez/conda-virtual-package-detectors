@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.12.2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "conda-virtual-package-detectors"
+version = "0.1.0.dev0"
+description = "Prototype: run channel-registered virtual package detectors in conda"
+requires-python = ">=3.10"
+readme = "README.md"
+license = "BSD-3-Clause"
+authors = [{ name = "Jannis Leidel" }]
+# conda is required but only available via conda, not PyPI
+
+[project.urls]
+repository = "https://github.com/jezdez/conda-virtual-package-detectors"
+
+[project.entry-points.conda]
+"conda-virtual-package-detectors" = "conda_virtual_package_detectors.plugin"
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "FA", "I", "PT", "RUF100", "UP", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-64", "osx-arm64"]
+
+[tool.pixi.dependencies]
+conda = ">=26.11"
+conda-libmamba-solver = "*"
+conda-pycosat-solver = "*"
+pytest = ">=8"
+pytest-mock = "*"
+ruff = "*"
+
+[tool.pixi.pypi-dependencies]
+conda-virtual-package-detectors = { path = ".", editable = true }
+
+[tool.pixi.tasks]
+test = "pytest"
+lint = "ruff check . && ruff format --check ."
+bench = "python benchmark.py"
