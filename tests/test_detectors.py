@@ -324,7 +324,12 @@ def test_missing_detector_package_warns(channel, allow, plan):
 
 
 @pytest.mark.parametrize(
-    "script", ["bin/.mpi-detect-post-link.sh", "bin/.another-package-pre-link.sh"]
+    "script",
+    [
+        "bin/.mpi-detect-post-link.sh",
+        "bin/.another-package-pre-link.sh",
+        "python-scripts/.mpi-detect-post-link.sh",
+    ],
 )
 def test_link_scripts_fail_the_detector(channel, allow, plan, script):
     channel.add("mpi-detect", GOOD, extra=script)

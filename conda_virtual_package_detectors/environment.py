@@ -70,8 +70,8 @@ def install(channel: Channel, detector: str) -> Path:
 def refuse_link_scripts(record) -> None:
     """The draft forbids running them, and conda can't skip them."""
     package = PackageCacheData.get_entry_to_link(record)
-    scripts = Path(package.extracted_package_dir, "bin")
-    if any(scripts.glob(".*link.sh")):
+    # in bin, or in python-scripts for noarch Python packages
+    if any(Path(package.extracted_package_dir).glob("*/.*link.sh")):
         raise ValueError(f"{record.name} has a link script")
 
 
