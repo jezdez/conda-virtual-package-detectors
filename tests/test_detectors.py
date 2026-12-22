@@ -8,6 +8,7 @@ import pytest
 from conda.base.context import context, reset_context
 from conda.core.prefix_data import PrefixData
 from conda.models.channel import Channel
+from conda.models.match_spec import MatchSpec
 from conftest import GOOD
 
 from conda_virtual_package_detectors import (
@@ -58,6 +59,29 @@ def test_only_the_users_solve_checks_for_a_newer_conda(
     assert plan("app", "--solver", solver)[0]
     assert checks[0] is False
     assert checks[-1] is True
+
+
+def test_channel_named_in_a_spec(channel, plain, allow, conda_cli, tmp_path):
+    channel.add("mpi-detect", GOOD)
+    reset_context()
+    _, _, error = conda_cli(
+        *("create", "--dry-run", "--prefix", tmp_path / "env"),
+        *("--override-channels", "--channel", plain.url, f"{channel.url}::app"),
+        raises=Exception,
+    )
+    assert error.type.__name__ == "DryRunExit"
+    assert channel.run_count == 1
+
+
+def test_configured_channel_keeps_its_token(channel, mocker):
+    read = mocker.patch.object(detect, "read_detectors", return_value={})
+    reset_context()
+    configured = ("https://example.com/t/tk-1/private",)
+    mocker.patch.object(type(context), "channels", configured)
+    detect.run_detectors([MatchSpec("https://example.com/private::app")])
+    urls = [call.args[0] for call in read.call_args_list]
+    assert urls
+    assert all(url.startswith(configured) for url in urls)
 
 
 def test_json_output_stays_valid(channel, allow, conda_cli, tmp_path):

@@ -1,4 +1,4 @@
-"""Find and run the detectors of the configured channels before a solve.
+"""Find and run the detectors of the channels in use before a solve.
 
 Follows the drafts in conda/ceps#191 (protocol) and conda/ceps#192 (registration).
 The README lists the differences.
@@ -37,10 +37,14 @@ SETTING = "virtual_package_detector_channels"
 results: dict[str, tuple[str, str] | None] = {}
 
 
-def run_detectors(*_specs) -> None:
+def run_detectors(specs_to_add=(), _specs_to_remove=()) -> None:
     """Pre-solve hook."""
     results.clear()  # detectors must not see each other's results
-    results.update(detect(context.channels, context.subdirs))
+    named = [spec.get_exact_value("channel") for spec in specs_to_add]
+    urls = {url for channel in named if channel for url in channel.base_urls}
+    # a configured channel can have credentials, these never do
+    urls -= {url for name in context.channels for url in Channel(name).base_urls}
+    results.update(detect((*context.channels, *sorted(urls)), context.subdirs))
 
 
 def virtual_packages():

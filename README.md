@@ -89,7 +89,7 @@ The plugin only uses conda's own code to resolve and install detectors, which sh
 
 ## What this showed about conda
 
-- The pre-solve hook gets the specs, but not the channels or the target environment. The plugin reads the channels from conda's settings, which is wrong for tools that pass their own channels to the solver.
+- The pre-solve hook gets the specs, but not the channels or the target environment. The plugin takes the channels from conda's settings and from specs like `my-channel::app`, so it gets them wrong for tools that pass their own channels to the solver.
 - Registrations have to come from the shard index. Parsing conda-forge's full `repodata.json` files took about 1.5 seconds, longer than a whole dry run.
 - The rattler and libmamba solvers look for a newer conda as part of every solve. With rattler on conda-forge that takes about 0.15 of 0.91 seconds, because it loads the records of everything conda depends on. The plugin turns this off when it resolves a detector, which cut the cost of a conda-forge detector from about 120 to 30 ms.
 - conda has no public way to read the shard index's `info`, or to install an environment during a dry run. The plugin uses private APIs for both and can break with any conda release.

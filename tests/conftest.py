@@ -113,6 +113,16 @@ def channel(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def plain(channel, tmp_path):
+    """A second channel, with only `tool` and no detectors."""
+    plain = LocalChannel(tmp_path / "plain")
+    plain.registrations = None
+    plain.packages.clear()
+    plain.add("tool")
+    return plain
+
+
+@pytest.fixture
 def allow(channel, tmp_path):
     (tmp_path / "condarc").write_text(
         f"plugins:\n  virtual_package_detector_channels: ['{channel.url}']\n"
