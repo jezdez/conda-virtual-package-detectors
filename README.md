@@ -1,6 +1,6 @@
 # conda-virtual-package-detectors
 
-A prototype conda plugin that runs the virtual package detectors a channel registers, before conda solves. It tests two CEP drafts with working code: the [detector protocol](https://github.com/conda/ceps/pull/191) and the [channel registration](https://github.com/conda/ceps/pull/192). The work is tracked in [conda/conda#16953](https://github.com/conda/conda/issues/16953).
+A prototype conda plugin that finds the virtual package detectors registered by your channels and runs them before conda solves. It tests two CEP drafts with working code: the [detector protocol](https://github.com/conda/ceps/pull/191) and the [channel registration](https://github.com/conda/ceps/pull/192). The work is tracked in [conda/conda#16953](https://github.com/conda/conda/issues/16953).
 
 Don't use it for real work. It runs code from channels, and the drafts can still change.
 
