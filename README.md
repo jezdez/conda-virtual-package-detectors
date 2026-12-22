@@ -1,6 +1,6 @@
 # conda-virtual-package-detectors
 
-A prototype conda plugin that runs the virtual package detectors a channel registers, before conda solves. It exists to test two CEP drafts with working code: the [detector protocol](https://github.com/conda/ceps/pull/191) and the [channel registration](https://github.com/conda/ceps/pull/192). The work is tracked in [conda/conda#16953](https://github.com/conda/conda/issues/16953).
+A prototype conda plugin that runs the virtual package detectors a channel registers, before conda solves. It tests two CEP drafts with working code: the [detector protocol](https://github.com/conda/ceps/pull/191) and the [channel registration](https://github.com/conda/ceps/pull/192). The work is tracked in [conda/conda#16953](https://github.com/conda/conda/issues/16953).
 
 Don't use it for real work. It runs code from channels, and the drafts can still change.
 
@@ -33,15 +33,36 @@ With `--yes`, `--json`, `--dry-run` or no terminal, conda can't ask. It then ski
 
 ## How it works
 
-The pre-solve hook reads the registrations of all configured channels, asks, installs each detector with conda's own solver and runs it. The virtual package hook then returns the results to the solver. `conda info` and `conda doctor` never start a solve, so they don't run detectors and don't show the results.
+Each registered detector goes through these steps once per command:
 
-Overrides from `CONDA_OVERRIDE_*` and `.condarc` win. If all names of a detector are overridden, it doesn't run. If a detector fails, you get a warning, its names are absent and the solve goes on.
+```mermaid
+flowchart TD
+    start([conda is about to solve]) --> read[Read the detectors the channels register]
+    read --> overridden{All its names overridden?}
+    overridden -- yes --> overrides[Apply the overrides]
+    overridden -- no --> platform{Solving for this platform?}
+    platform -- no --> absent[Warn, its names are absent]
+    platform -- yes --> allowed{Channel allowed, or you say yes?}
+    allowed -- no --> absent
+    allowed -- yes --> saved{Saved result still valid?}
+    saved -- yes --> overrides
+    saved -- no --> run[Resolve, install and run it]
+    run -- fails --> absent
+    run -- works --> save[Save the result if it sets ttl_seconds]
+    save --> overrides
+    absent --> overrides
+    overrides --> solve([conda solves with the virtual packages])
+```
 
-A detector that sets `ttl_seconds` in its report runs once, and the result is reused until that time is up or something in `watch_paths` or `watch_env` changes. Without `ttl_seconds` it runs on every solve. A reused result still needs your permission for the channel.
+Everything up to the overrides happens in conda's pre-solve hook. The virtual package hook then hands the results to the solver. `conda info` and `conda doctor` never start a solve, so they don't run detectors and don't show the results.
+
+If a channel's registrations are invalid, all of them are ignored with a warning. Overrides come from `CONDA_OVERRIDE_*` or `override_virtual_packages` in `.condarc`.
+
+A saved result is valid until its `ttl_seconds` are up or something in `watch_paths` or `watch_env` changes. Without `ttl_seconds` the detector runs for every command that solves.
 
 Detectors and their results are kept in conda's user cache directory, under `virtual-package-detectors`. A dry run can install one there for a channel you've allowed. To make every detector run again, delete that folder: `~/Library/Caches/conda/virtual-package-detectors` on macOS, `~/.cache/conda/virtual-package-detectors` on Linux.
 
-The [design](docs/design.md) has the approach and the alternative that was considered.
+The plugin only uses conda's own code to resolve and install detectors, which shows what the drafts would cost conda. py-rattler already implements them, but would have to run in a separate process that also needs the user's consent, channel settings and credentials.
 
 ## Differences from the drafts
 
@@ -50,7 +71,7 @@ The [design](docs/design.md) has the approach and the alternative that was consi
 - Activation sets the environment variables and `PATH`, but doesn't run activation scripts.
 - A detector fails if one of its packages has a link script, because conda can't skip those.
 - Overrides set the version only. `=build` isn't supported.
-- A result is reused without resolving the detector again. The draft wants it resolved before every reuse, and that second solve is most of what a detector costs. The downside is that a new version of a detector is only picked up when the old result expires, after 30 days at most.
+- A saved result is reused without resolving the detector again, so a new version of a detector has to wait until the result expires, after 30 days at most. The draft wants it resolved before every reuse, which would add about 10 ms on conda-forge.
 - A result without `ttl_seconds` isn't reused. The draft suggests one hour.
 - Results are saved per machine, because clusters often share home directories between hosts with different hardware. The draft's cache key doesn't include the machine.
 - Dependencies come from the registering channel only, because conda doesn't support CEP 42 yet.
@@ -59,8 +80,7 @@ The [design](docs/design.md) has the approach and the alternative that was consi
 
 - noticing a reboot, so `"REBOOT"` means one hour, the draft's fallback
 - a command to clear saved results
-- checking whether a solve needs a detector, so every allowed one counts for every solve
-- running detectors when solving for another platform. Overrides still work there.
+- checking whether a solve needs a detector, so all allowed ones are used
 - the environment digest format from the draft
 - stopping a detector as soon as it has written 1 MiB, or stopping its child processes
 - cleaning up old detector environments
@@ -70,20 +90,22 @@ The [design](docs/design.md) has the approach and the alternative that was consi
 
 - The pre-solve hook gets the specs, but not the channels or the target environment. The plugin reads the channels from conda's settings, which is wrong for tools that pass their own channels to the solver.
 - Registrations have to come from the shard index. Parsing conda-forge's full `repodata.json` files took about 1.5 seconds, longer than a whole dry run.
+- The rattler and libmamba solvers look for a newer conda as part of every solve. With rattler on conda-forge that takes about 0.15 of 0.91 seconds, because it loads the records of everything conda depends on. The plugin turns this off when it resolves a detector, which cut the cost of a conda-forge detector from about 120 to 30 ms.
 - conda has no public way to read the shard index's `info`, or to install an environment during a dry run. The plugin uses private APIs for both and can break with any conda release.
-- For a name with `-` or `.`, the draft and conda disagree about the override variable. The draft maps `__my-mpi` to `CONDA_OVERRIDE_MY_MPI`, while conda looks for `CONDA_OVERRIDE_MY-MPI`. The plugin follows the draft.
-- A failed detector makes its names absent. If an installed package needs one of them, the rattler and classic solvers then refuse to install anything else in that environment. libmamba goes on without a warning and leaves the dependency unmet.
+- For a name with `-` or `.`, the draft and conda disagree about the override variable. The draft maps `__my-mpi` to `CONDA_OVERRIDE_MY_MPI`, while conda looks for `CONDA_OVERRIDE_MY-MPI`, which shells can't export. The plugin follows the draft.
+- If an installed package needs a name whose detector now fails, the rattler and classic solvers refuse to install anything else in that environment. libmamba installs it without mentioning the unmet dependency.
 
 ## What it costs
 
-Medians on an Apple M5 with conda 26.11.0, the rattler solver and warm caches. Every sample is a new process.
+Medians of 10 dry runs on an Apple M5 with conda 26.11.0, the rattler solver and warm caches. Every run is a new process. Differences below 10 ms are within the noise.
 
 | | Without the plugin | With it |
 |---|---|---|
-| Dry run on conda-forge, which registers no detectors | 0.94 s | 0.96 s |
-| Dry run with a detector from a tiny local channel | 0.77 s | 0.79 s |
-| Dry run with a detector from conda-forge | 0.93 s | 1.07 s |
+| conda-forge, no detectors | 0.88 s | 0.89 s |
+| tiny local channel, one detector | 0.73 s | 0.74 s |
+| conda-forge, one detector | 0.91 s | 0.94 s |
+| conda-forge, one detector with a saved result | 0.91 s | 0.93 s |
 
-Importing the plugin adds about 0.3 ms to every conda command. The conda-forge detector costs more because it's resolved again before every run. These detectors don't set `ttl_seconds`. Timings for a reused result are still to come. conda-forge has no detectors yet, so `zlib` stood in for one. That row isn't part of `pixi run bench`.
+Importing the plugin adds about 0.2 ms to every conda command. conda-forge has no detectors yet, so `zlib` was installed in place of one and its report was made up. The last two rows therefore leave out the time a detector itself takes, and `pixi run bench` doesn't measure them.
 
-The plugin shouldn't import py-rattler, so it was timed in a separate process with the same tiny detector. That took 0.20 s the first time and 0.15 s after that, on top of the solve. The pure Python plugin adds about 0.02 s for the same detector.
+The first dry run with the local detector also installs it and took 0.83 s. Through py-rattler in its own process, that detector took 0.21 s the first time and 0.15 s after that.
