@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from logging import getLogger
 
@@ -40,8 +41,17 @@ def read_detectors(url: str) -> object:
     if shards:
         info = shards.shards_index["info"]
     else:
-        info = subdir_data.repo_fetch.fetch_latest_parsed()[0].get("info", {})
+        info = read_info(subdir_data.repo_fetch.fetch_latest()[0])
     return info.get("virtual_package_detectors", {})
+
+
+def read_info(repodata: str | dict) -> dict:
+    """Parse only `info` if it comes first, as conda-index writes it."""
+    if isinstance(repodata, str):
+        if start := re.match(r'\s*{\s*"info"\s*:\s*', repodata):
+            return json.JSONDecoder().raw_decode(repodata, start.end())[0]
+        repodata = json.loads(repodata)
+    return repodata.get("info", {})
 
 
 def parse_registrations(tables: list[object]) -> dict[str, list[str]]:

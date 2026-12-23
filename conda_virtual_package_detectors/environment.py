@@ -55,6 +55,7 @@ def install(channel: Channel, detector: str) -> Path:
         with (
             context._override("dry_run", False),
             context._override("register_envs", False),
+            context._override("shortcuts", False),  # they go outside the environment
         ):
             transaction = UnlinkLinkTransaction(
                 PrefixSetup(str(prefix), (), tuple(records), (), (), ())
@@ -70,8 +71,8 @@ def install(channel: Channel, detector: str) -> Path:
 def refuse_link_scripts(record) -> None:
     """The draft forbids running them, and conda can't skip them."""
     package = PackageCacheData.get_entry_to_link(record)
-    scripts = Path(package.extracted_package_dir, "bin")
-    if any(scripts.glob(".*link.sh")):
+    # in bin, or in python-scripts for noarch Python packages
+    if any(Path(package.extracted_package_dir).glob("*/.*link.sh")):
         raise ValueError(f"{record.name} has a link script")
 
 

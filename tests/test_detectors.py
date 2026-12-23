@@ -8,6 +8,7 @@ import pytest
 from conda.base.context import context, reset_context
 from conda.core.prefix_data import PrefixData
 from conda.models.channel import Channel
+from conda.models.match_spec import MatchSpec
 from conftest import GOOD
 
 from conda_virtual_package_detectors import (
@@ -58,6 +59,80 @@ def test_only_the_users_solve_checks_for_a_newer_conda(
     assert plan("app", "--solver", solver)[0]
     assert checks[0] is False
     assert checks[-1] is True
+
+
+def test_channel_named_in_a_spec(channel, plain, allow, conda_cli, tmp_path):
+    channel.add("mpi-detect", GOOD)
+    reset_context()
+    _, _, error = conda_cli(
+        *("create", "--dry-run", "--prefix", tmp_path / "env"),
+        *("--override-channels", "--channel", plain.url, f"{channel.url}::app"),
+        raises=Exception,
+    )
+    assert error.type.__name__ == "DryRunExit"
+    assert channel.run_count == 1
+
+
+def test_configured_channel_keeps_its_token(channel, mocker):
+    read = mocker.patch.object(detect, "read_detectors", return_value={})
+    reset_context()
+    configured = ("https://example.com/t/tk-1/private",)
+    mocker.patch.object(type(context), "channels", configured)
+    detect.run_detectors([MatchSpec("https://example.com/private::app")])
+    urls = [call.args[0] for call in read.call_args_list]
+    assert urls
+    assert all(url.startswith(configured) for url in urls)
+
+
+@pytest.mark.parametrize(
+    ("solver", "command"),
+    [
+        ("rattler", ("install", "tool")),
+        ("rattler", ("update", "--all")),
+        ("classic", ("remove", "other")),
+        ("libmamba", ("install", "tool")),
+    ],
+)
+def test_later_command_without_the_channel(
+    channel, plain, allow, conda_cli, tmp_path, solver, command
+):
+    channel.add("mpi-detect", GOOD)
+    for (action, *specs), url in (
+        (("create", "app", "other"), channel.url),
+        (command, plain.url),
+    ):
+        # the next conda run is a new process
+        reset_context()
+        context.plugin_manager.get_cached_solver_backend.cache_clear()
+        detect.detect.cache_clear()
+        PrefixData._cache_.clear()
+        _, _, code = conda_cli(
+            *(action, "--yes", "--prefix", tmp_path / "env", "--solver", solver),
+            *("--override-channels", "--channel", url, *specs),
+        )
+        assert code == 0
+    assert channel.run_count == 2
+
+
+def test_installed_packages_that_need_no_detector(
+    channel, plain, conda_cli, tmp_path, mocker
+):
+    channel.add("app", depends=["__unix"])
+    for action, url, spec in (
+        ("create", channel.url, "app"),
+        ("install", plain.url, "tool"),
+    ):
+        read = mocker.patch.object(detect, "read_detectors", return_value={})
+        reset_context()
+        detect.detect.cache_clear()
+        PrefixData._cache_.clear()
+        conda_cli(
+            *(action, "--yes", "--prefix", tmp_path / "env"),
+            *("--override-channels", "--channel", url, spec),
+        )
+    urls = [call.args[0] for call in read.call_args_list]
+    assert urls
+    assert all(url.startswith(plain.url) for url in urls)
 
 
 def test_json_output_stays_valid(channel, allow, conda_cli, tmp_path):
@@ -242,6 +317,26 @@ def test_reads_the_shard_index_first(channel):
     assert found == {"from-shards": ["__a"]}
 
 
+@pytest.mark.parametrize(
+    "repodata",
+    [
+        '{"info": {"virtual_package_detectors": {"d": ["__a"]}}, "packages": unparsed',
+        '{"packages": {}, "info": {"virtual_package_detectors": {"d": ["__a"]}}}',
+    ],
+    ids=["info-first", "info-last"],
+)
+def test_reads_only_info_from_repodata(channel, repodata):
+    (channel.path / "noarch" / "repodata.json").write_text(repodata)
+    reset_context()
+    assert registrations.read_detectors(f"{channel.url}/noarch") == {"d": ["__a"]}
+
+
+def test_offline_without_a_cache(channel, monkeypatch):
+    monkeypatch.setenv("CONDA_OFFLINE", "1")
+    reset_context()
+    assert registrations.read_detectors("https://example.com/channel/noarch") == {}
+
+
 def test_missing_detector_package_warns(channel, allow, plan):
     solved, _, err = plan("other")
     assert solved
@@ -249,7 +344,12 @@ def test_missing_detector_package_warns(channel, allow, plan):
 
 
 @pytest.mark.parametrize(
-    "script", ["bin/.mpi-detect-post-link.sh", "bin/.another-package-pre-link.sh"]
+    "script",
+    [
+        "bin/.mpi-detect-post-link.sh",
+        "bin/.another-package-pre-link.sh",
+        "python-scripts/.mpi-detect-post-link.sh",
+    ],
 )
 def test_link_scripts_fail_the_detector(channel, allow, plan, script):
     channel.add("mpi-detect", GOOD, extra=script)
@@ -257,6 +357,14 @@ def test_link_scripts_fail_the_detector(channel, allow, plan, script):
     assert solved
     assert "link script" in err
     assert channel.run_count == 0
+
+
+def test_detectors_get_no_shortcuts(channel, allow, plan, mocker):
+    make_menu = mocker.patch("conda.core.path_actions.make_menu")
+    channel.add("mpi-detect", GOOD, extra="Menu/mpi-detect.json")
+    assert plan()[0]
+    assert channel.run_count == 1
+    assert not make_menu.called
 
 
 def test_unfinished_environment_is_replaced(channel, allow, plan):
@@ -388,9 +496,17 @@ def test_dash_in_a_name(monkeypatch):
         {"watch_paths": ["driver"]},
         {"watch_paths": "/driver"},
         {"watch_env": [1]},
+        {"watch_env": ["A"] * 33},
+        {"watch_paths": ["/" + "é" * 2048]},
     ],
 )
 def test_bad_cache_fields(cache):
     text = json.dumps({"version": 1, "virtual_packages": {"__a": None}, "cache": cache})
     with pytest.raises(ValueError, match=next(iter(cache))):
         report.parse_report(text.encode(), ["__a"])
+
+
+def test_largest_watch_list():
+    cache = {"watch_env": ["é" * 2048] * 32}
+    text = json.dumps({"version": 1, "virtual_packages": {"__a": None}, "cache": cache})
+    assert len(report.parse_report(text.encode(), ["__a"]).variables) == 32

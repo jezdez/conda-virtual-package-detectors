@@ -68,9 +68,11 @@ The plugin only uses conda's own code to resolve and install detectors, which sh
 ## Differences from the drafts
 
 - Channels need an opt-in. The draft treats a configured channel as consent.
+- If an installed package needs a name that only a detector provides, the plugin also uses the detectors of the channel it came from. The draft only covers the channels of the current command, so after `conda install -c my-channel app`, the rattler and classic solvers could refuse any later command without `-c my-channel`. Private channels still need their credentials configured.
 - A detector can't replace a name that conda or another plugin provides. conda stops with "Conflicting plugins found" when two plugins report the same name, even if one of them reports it as absent.
 - Activation sets the environment variables and `PATH`, but doesn't run activation scripts.
 - A detector fails if one of its packages has a link script, because conda can't skip those.
+- Packages of a detector don't get their menu shortcuts, because conda creates those outside the environment.
 - Overrides set the version only. `=build` isn't supported.
 - A saved result is reused without resolving the detector again, so a new version of a detector has to wait until the result expires, after 30 days at most. The draft wants it resolved before every reuse, which would add about 10 ms on conda-forge.
 - A result without `ttl_seconds` isn't reused. The draft suggests one hour.
@@ -89,8 +91,8 @@ The plugin only uses conda's own code to resolve and install detectors, which sh
 
 ## What this showed about conda
 
-- The pre-solve hook gets the specs, but not the channels or the target environment. The plugin reads the channels from conda's settings, which is wrong for tools that pass their own channels to the solver.
-- Registrations have to come from the shard index. Parsing conda-forge's full `repodata.json` files took about 1.5 seconds, longer than a whole dry run.
+- The pre-solve hook gets the specs, but not the channels or the target environment. The plugin takes the channels from conda's settings, specs like `my-channel::app` and installed packages, so it gets them wrong for tools that pass their own channels to the solver.
+- Registrations shouldn't cost a full parse of `repodata.json`. For conda-forge that took about 1.5 seconds, longer than a whole dry run, so the plugin reads them from the shard index. Channels without one, like `defaults`, have them in `info` at the start of `repodata.json`, and the plugin parses only that part. For `defaults` that takes about 25 ms instead of 325 ms.
 - The rattler and libmamba solvers look for a newer conda as part of every solve. With rattler on conda-forge that takes about 0.15 of 0.91 seconds, because it loads the records of everything conda depends on. The plugin turns this off when it resolves a detector, which cut the cost of a conda-forge detector from about 120 to 30 ms.
 - conda has no public way to read the shard index's `info`, or to install an environment during a dry run. The plugin uses private APIs for both and can break with any conda release.
 - For a name with `-` or `.`, the draft and conda disagree about the override variable. The draft maps `__my-mpi` to `CONDA_OVERRIDE_MY_MPI`, while conda looks for `CONDA_OVERRIDE_MY-MPI`, which shells can't export. The plugin follows the draft.
@@ -103,6 +105,7 @@ Medians of 10 dry runs on an Apple M5 with conda 26.11.0, the rattler solver and
 | | Without the plugin | With it |
 |---|---|---|
 | conda-forge, no detectors | 0.88 s | 0.89 s |
+| `defaults`, no detectors | 0.96 s | 0.98 s |
 | tiny local channel, one detector | 0.73 s | 0.74 s |
 | conda-forge, one detector | 0.91 s | 0.94 s |
 | conda-forge, one detector with a saved result | 0.91 s | 0.93 s |

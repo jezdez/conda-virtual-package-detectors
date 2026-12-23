@@ -65,6 +65,8 @@ def parse_strings(cache: dict, field: str) -> list[str]:
     values = cache.get(field, [])
     if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
         raise ValueError(f"{field} must be a list of strings")
+    if len(values) > 32 or any(len(value.encode()) > 4096 for value in values):
+        raise ValueError(f"{field} allows 32 strings of at most 4096 bytes")
     return values
 
 
